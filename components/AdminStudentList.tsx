@@ -183,7 +183,8 @@ export const AdminStudentList: React.FC<AdminStudentListProps> = ({
   const handleToggleInvite = async (student: AdminStudentDetail) => {
     setUpdatingInviteUserId(student.userId);
     try {
-      await db.setUserInvite(student.userId, courseId, !student.isInvited);
+      const isExternal = student.source === 'ms_forms';
+      await db.setUserInvite(student.userId, courseId, !student.isInvited, isExternal);
       await loadStudentDetails();
     } catch (err: any) {
       console.error('Failed to update invite:', err);
@@ -197,7 +198,8 @@ export const AdminStudentList: React.FC<AdminStudentListProps> = ({
   const handleAssignSession = async (student: AdminStudentDetail, sessionId: string | null) => {
     setUpdatingAssignUserId(student.userId);
     try {
-      await db.assignUserSession(student.userId, courseId, sessionId);
+      const isExternal = student.source === 'ms_forms';
+      await db.assignUserSession(student.userId, courseId, sessionId, isExternal);
       await loadStudentDetails();
       await loadCourseSessions(); // Refresh session counts
     } catch (err: any) {
@@ -262,7 +264,8 @@ export const AdminStudentList: React.FC<AdminStudentListProps> = ({
     
     setRemovingUserId(studentToRemove.userId);
     try {
-      await db.removeUserRegistrationByAdmin(studentToRemove.userId, courseId);
+      const isExternal = studentToRemove.source === 'ms_forms';
+      await db.removeUserRegistrationByAdmin(studentToRemove.userId, courseId, isExternal);
       await loadStudentDetails();
       setStudentToRemove(null);
     } catch (err: any) {

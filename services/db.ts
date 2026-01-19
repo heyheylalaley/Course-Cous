@@ -1106,8 +1106,8 @@ export const db = {
     }
 
     if (supabase) {
-      // Get all student details for this course using SQL function with JOIN
-      const { data, error } = await supabase.rpc('get_course_student_details', {
+      // Get all student details for this course using combined function (internal + external registrations)
+      const { data, error } = await supabase.rpc('get_course_students_combined', {
         p_course_id: courseId
       });
 
@@ -1124,7 +1124,7 @@ export const db = {
         let lastName = row.last_name;
 
         return {
-          userId: row.user_id,
+          userId: row.id.toString(), // Can be user_id for internal or external_registration.id for external
           email: row.email || '',
           firstName: firstName || undefined,
           lastName: lastName || undefined,
@@ -1143,7 +1143,10 @@ export const db = {
           assignedSessionId: row.assigned_session_id || undefined,
           assignedSessionDate: row.assigned_session_date || undefined,
           userSelectedSessionId: row.user_selected_session_id || undefined,
-          userSelectedSessionDate: row.user_selected_session_date || undefined
+          userSelectedSessionDate: row.user_selected_session_date || undefined,
+          // CRM fields
+          courseLanguage: row.course_language || undefined,
+          source: (row.source as 'web' | 'ms_forms' | 'manual') || undefined
         };
       });
     }
@@ -2857,7 +2860,7 @@ We look forward to seeing you soon!`,
 
   // --- Enrollment/Invite Methods ---
 
-  setUserInvite: async (userId: string, courseId: string, isInvited: boolean): Promise<void> => {
+  setUserInvite: async (userId: string, courseId: string, isInvited: boolean, isExternal: boolean = false): Promise<void> => {
     const session = db.getCurrentSession();
     if (!session) throw new Error("Not authenticated");
 
@@ -2867,20 +2870,34 @@ We look forward to seeing you soon!`,
     }
 
     if (supabase) {
-      const { error } = await supabase.rpc('set_user_invite', {
-        p_user_id: userId,
+      // Use universal function that works with both internal and external registrations
+      const { error } = await supabase.rpc('set_user_invite_universal', {
+        p_registration_id: userId,
         p_course_id: courseId,
-        p_is_invited: isInvited
+        p_is_invited: isInvited,
+        p_is_external: isExternal
       });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        // Fallback to old function for backward compatibility
+        if (error.message.includes('does not exist')) {
+          const { error: oldError } = await supabase.rpc('set_user_invite', {
+            p_user_id: userId,
+            p_course_id: courseId,
+            p_is_invited: isInvited
+          });
+          if (oldError) throw new Error(oldError.message);
+          return;
+        }
+        throw new Error(error.message);
+      }
       return;
     }
 
     throw new Error("Supabase not configured");
   },
 
-  assignUserSession: async (userId: string, courseId: string, sessionId: string | null): Promise<void> => {
+  assignUserSession: async (userId: string, courseId: string, sessionId: string | null, isExternal: boolean = false): Promise<void> => {
     const session = db.getCurrentSession();
     if (!session) throw new Error("Not authenticated");
 
@@ -2890,13 +2907,27 @@ We look forward to seeing you soon!`,
     }
 
     if (supabase) {
-      const { error } = await supabase.rpc('assign_user_session', {
-        p_user_id: userId,
+      // Use universal function that works with both internal and external registrations
+      const { error } = await supabase.rpc('assign_user_session_universal', {
+        p_registration_id: userId,
         p_course_id: courseId,
-        p_session_id: sessionId
+        p_session_id: sessionId,
+        p_is_external: isExternal
       });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        // Fallback to old function for backward compatibility
+        if (error.message.includes('does not exist')) {
+          const { error: oldError } = await supabase.rpc('assign_user_session', {
+            p_user_id: userId,
+            p_course_id: courseId,
+            p_session_id: sessionId
+          });
+          if (oldError) throw new Error(oldError.message);
+          return;
+        }
+        throw new Error(error.message);
+      }
       return;
     }
 
@@ -3186,7 +3217,7 @@ We look forward to seeing you soon!`,
   },
 
   // Remove user registration by admin (can remove any user's registration)
-  removeUserRegistrationByAdmin: async (userId: string, courseId: string): Promise<void> => {
+  removeUserRegistrationByAdmin: async (userId: string, courseId: string, isExternal: boolean = false): Promise<void> => {
     const session = db.getCurrentSession();
     if (!session) throw new Error("Not authenticated");
 
@@ -3200,37 +3231,51 @@ We look forward to seeing you soon!`,
       throw new Error("Supabase not configured");
     }
 
-    // Delete the registration
-    const { error } = await supabase
-      .from('registrations')
-      .delete()
-      .eq('user_id', userId)
-      .eq('course_id', courseId);
+    // Use universal function that works with both internal and external registrations
+    const { error } = await supabase.rpc('remove_registration_universal', {
+      p_registration_id: userId,
+      p_course_id: courseId,
+      p_is_external: isExternal
+    });
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      // Fallback to old method for backward compatibility
+      if (error.message.includes('does not exist')) {
+        // Delete the registration
+        const { error: deleteError } = await supabase
+          .from('registrations')
+          .delete()
+          .eq('user_id', userId)
+          .eq('course_id', courseId);
 
-    // Recalculate priorities for remaining registrations
-    const { data: remainingRegs, error: regsError } = await supabase
-      .from('registrations')
-      .select('course_id, priority')
-      .eq('user_id', userId)
-      .order('priority', { ascending: true });
+        if (deleteError) throw new Error(deleteError.message);
 
-    if (regsError) throw new Error(regsError.message);
+        // Recalculate priorities for remaining registrations
+        const { data: remainingRegs, error: regsError } = await supabase
+          .from('registrations')
+          .select('course_id, priority')
+          .eq('user_id', userId)
+          .order('priority', { ascending: true });
 
-    if ((remainingRegs || []).length > 0) {
-      // Prepare priorities JSON for batch update
-      const priorities = (remainingRegs || []).map((reg: any, index: number) => ({
-        course_id: reg.course_id,
-        priority: index + 1
-      }));
+        if (regsError) throw new Error(regsError.message);
 
-      const { error: updateError } = await supabase.rpc('update_registration_priorities', {
-        p_user_id: userId,
-        p_priorities: priorities
-      });
+        if ((remainingRegs || []).length > 0) {
+          // Prepare priorities JSON for batch update
+          const priorities = (remainingRegs || []).map((reg: any, index: number) => ({
+            course_id: reg.course_id,
+            priority: index + 1
+          }));
 
-      if (updateError) throw new Error(updateError.message);
+          const { error: updateError } = await supabase.rpc('update_registration_priorities', {
+            p_user_id: userId,
+            p_priorities: priorities
+          });
+
+          if (updateError) throw new Error(updateError.message);
+        }
+        return;
+      }
+      throw new Error(error.message);
     }
   },
 
