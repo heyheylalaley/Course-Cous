@@ -940,19 +940,165 @@ Contributions are welcome! Please follow these steps:
 
 ## 🔒 Security & Privacy Features
 
-### Data Protection
-- **Data Masking**: Automatic masking of sensitive user data (email, phone, address) in UI
-- **Row Level Security (RLS)**: Database-level security policies ensuring users only access their own data
-- **Admin Access Control**: Admin privileges restricted to specific email domains via RLS policies
-- **Secure Authentication**: JWT-based authentication via Supabase Auth with secure token storage
-- **Password Recovery**: Secure token-based password reset flow with email validation
-- **Session Management**: Secure session persistence with automatic expiration
+### Data Storage & Infrastructure
 
-### Admin-Only Fields
+#### Current Deployment
+- **Database**: PostgreSQL database hosted on Supabase (cloud-based)
+- **Data Location**: User data is currently stored on Supabase's secure cloud infrastructure
+- **Backup**: Automatic daily backups provided by Supabase
+- **Availability**: 99.9% uptime SLA with Supabase infrastructure
+
+#### On-Premise Server Option
+- **Office Server Deployment**: User data can be stored on a local server in the office if:
+  - Permission is granted to run the server on-site
+  - The server can operate 24/7 with reliable power and network connectivity
+  - Proper security measures are implemented (firewall, access controls, backups)
+- **Benefits**: Full data control, compliance with local data residency requirements, reduced cloud dependency
+- **Requirements**: Server setup, database migration, ongoing maintenance, and security monitoring
+
+### Data Protection & Security Protocols
+
+#### Authentication & Authorization
+- **JWT-Based Authentication**: Secure token-based authentication via Supabase Auth
+- **Password Security**: 
+  - Passwords are hashed using bcrypt (handled by Supabase)
+  - Never stored in plain text
+  - Password requirements enforced (minimum length, complexity)
+  - Leaked password protection (checks against known compromised passwords)
+- **Session Management**: 
+  - Secure session tokens with automatic expiration
+  - Session persistence across browser sessions
+  - Automatic token refresh
+  - Secure token storage in browser
+- **OAuth Integration**: Google OAuth for one-click sign-in with secure token exchange
+- **Password Recovery**: Secure token-based password reset flow with email validation and time-limited tokens
+
+#### Database Security
+- **Row Level Security (RLS)**: 
+  - Database-level security policies on all tables
+  - Users can only access their own data
+  - Admin access controlled via `is_admin_user()` function
+  - Public read access only for courses (no sensitive data)
+- **SQL Injection Protection**: 
+  - All queries use parameterized statements via Supabase Client
+  - No raw SQL queries with user input
+  - Automatic escaping of all user-provided data
+- **Database Functions**: 
+  - All functions use `SET search_path = public` to prevent search path attacks
+  - Security definer functions properly scoped
+  - Input validation at database level
+
+#### Input Validation & Sanitization
+- **Client-Side Validation**: 
+  - Zod schema validation for all user inputs
+  - Email format validation
+  - Phone number format validation
+  - Date validation
+  - Text length limits and sanitization
+- **Server-Side Validation**: 
+  - Database constraints (CHECK constraints, foreign keys)
+  - Type validation at database level
+  - Required field enforcement
+- **XSS Protection**: 
+  - React automatically escapes all rendered content
+  - No use of `dangerouslySetInnerHTML`
+  - Markdown rendered through safe library (React Markdown)
+  - Content Security Policy (CSP) headers recommended
+
+#### Data Privacy & Masking
+- **UI Data Masking**: 
+  - Email addresses automatically masked in UI (e.g., `u***@example.com`)
+  - Phone numbers partially masked (e.g., `+353 *** *** 1234`)
+  - Addresses masked for privacy
+  - Full data visible only to admins when necessary
+- **Access Control**: 
+  - Users can only view their own profile data
+  - Admins have controlled access to user data
+  - Admin privileges restricted to specific email domains via RLS policies
+  - Audit trail for admin actions (created_by tracking)
+
+#### Network & Transport Security
+- **HTTPS Only**: All connections use HTTPS/TLS encryption
+- **Secure Headers**: 
+  - X-Frame-Options: DENY (prevents clickjacking)
+  - X-Content-Type-Options: nosniff (prevents MIME type confusion)
+  - Referrer-Policy: strict-origin-when-cross-origin
+  - Content-Security-Policy (recommended for additional XSS protection)
+- **CORS Configuration**: Properly configured Cross-Origin Resource Sharing policies
+- **API Security**: 
+  - API keys stored as environment variables (never in code)
+  - Rate limiting on API endpoints (handled by service providers)
+  - Error messages don't expose sensitive information
+
+#### Data Storage Details
+
+##### User Profile Data
+Stored in `profiles` table:
+- **Personal Information**: First name, last name, email, phone number, address, eircode, date of birth
+- **Language & Skills**: English proficiency level (None, A1, A2, B1, B2, C1, C2)
+- **Admin Fields**: LDC Ref, IRIS ID (admin-only, editable by admins only)
+- **Metadata**: Created timestamp, updated timestamp, created_by (admin who created user)
+- **Access**: Users can only read/update their own profile; admins can view/edit all profiles
+
+##### Course Registration Data
+Stored in `registrations` table:
+- **Registration Info**: User ID, course ID, registration timestamp, priority queue position
+- **Session Management**: Assigned session ID, user-selected session ID, invite status
+- **Access**: Users can only view their own registrations; admins can view all registrations
+
+##### Chat History
+Stored in `chat_messages` table:
+- **Message Data**: User ID, role (user/model), message content, timestamp
+- **Privacy**: Full conversation history saved and restored on login
+- **Access**: Users can only access their own chat history; admins cannot access user chats
+
+##### Course Data
+Stored in `courses` and related tables:
+- **Public Data**: Course titles, descriptions, schedules, requirements (visible to all users)
+- **Admin Data**: Course management, student lists, completion tracking
+- **Translations**: Multi-language course content stored separately
+
+##### Authentication Data
+Stored in Supabase Auth (separate from application database):
+- **User Accounts**: Email, hashed password, OAuth providers
+- **Sessions**: JWT tokens, refresh tokens, session metadata
+- **Security**: Managed entirely by Supabase with industry-standard security practices
+
+#### Data Retention & Backup
+- **Backup Strategy**: 
+  - Automatic daily backups by Supabase
+  - Point-in-time recovery available
+  - Backup retention period configurable
+- **Data Retention**: 
+  - User data retained while account is active
+  - Deleted user data removed via CASCADE on user deletion
+  - Chat history retained for user convenience
+- **Export Capabilities**: 
+  - Admins can export user data to Excel format
+  - Includes all profile fields including admin-only fields
+  - Used for reporting and data portability
+
+#### Compliance & Monitoring
+- **Security Monitoring**: 
+  - Supabase provides security logs and monitoring
+  - Failed login attempt tracking
+  - Unusual activity detection (via Supabase dashboard)
+- **Audit Trail**: 
+  - Created_by tracking for admin-created users
+  - Timestamp tracking for all data modifications
+  - Course completion tracking with admin attribution
+- **Regular Security Audits**: 
+  - Dependency vulnerability scanning (`npm audit`)
+  - Security Advisor in Supabase Dashboard
+  - Code review for security best practices
+
+### Admin-Only Features & Security
 - **LDC Ref**: Local Development Center Reference (admin-only field, editable by admins only)
 - **IRIS ID**: IRIS system identifier (admin-only field, editable by admins only)
 - **Profile Editing**: Admins can edit any user profile including admin-only fields
 - **User Data Export**: Admins can export user data to Excel for reporting (includes LDC Ref and IRIS ID)
+- **User Creation**: Admins can create new user accounts with initial profile data
+- **Access Control**: Admin privileges verified via email domain and RLS policies
 
 ## 🎨 UI/UX Features
 
