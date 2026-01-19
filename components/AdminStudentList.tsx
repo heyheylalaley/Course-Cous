@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { AdminStudentDetail, Language, EnglishLevel, CourseSession } from '../types';
+import { AdminStudentDetail, Language, EnglishLevel, CourseSession, CombinedStudentDetail } from '../types';
 import { db } from '../services/db';
 import { useCourses } from '../hooks/useCourses';
 import { TRANSLATIONS } from '../translations';
@@ -22,7 +22,7 @@ interface AdminStudentListProps {
   onBack: () => void;
 }
 
-type SortField = 'priority' | 'firstName' | 'lastName' | 'email' | 'englishLevel' | 'registeredAt' | 'isCompleted' | 'isInvited' | 'assignedDate' | 'selectedDate';
+type SortField = 'priority' | 'firstName' | 'lastName' | 'email' | 'englishLevel' | 'registeredAt' | 'isCompleted' | 'isInvited' | 'assignedDate' | 'selectedDate' | 'courseLanguage' | 'source';
 type SortDirection = 'asc' | 'desc';
 
 const ENGLISH_LEVELS: EnglishLevel[] = ['None', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
@@ -81,6 +81,8 @@ export const AdminStudentList: React.FC<AdminStudentListProps> = ({
   const [inviteFilter, setInviteFilter] = useState<string>('all');
   const [assignedDateFilter, setAssignedDateFilter] = useState<string>('all');
   const [selectedFilter, setSelectedFilter] = useState<string>('all');
+  const [courseLanguageFilter, setCourseLanguageFilter] = useState<string>('all');
+  const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [showFilters, setShowFilters] = useState(false);
 
   // Sorting
@@ -332,6 +334,16 @@ export const AdminStudentList: React.FC<AdminStudentListProps> = ({
       });
     }
 
+    // Apply course language filter
+    if (courseLanguageFilter !== 'all') {
+      result = result.filter(s => (s as any).courseLanguage === courseLanguageFilter);
+    }
+
+    // Apply source filter
+    if (sourceFilter !== 'all') {
+      result = result.filter(s => (s as any).source === sourceFilter);
+    }
+
     // Apply sorting
     result.sort((a, b) => {
       let comparison = 0;
@@ -383,13 +395,19 @@ export const AdminStudentList: React.FC<AdminStudentListProps> = ({
             comparison = 0;
           }
           break;
+        case 'courseLanguage':
+          comparison = ((a as any).courseLanguage || '').localeCompare((b as any).courseLanguage || '');
+          break;
+        case 'source':
+          comparison = ((a as any).source || '').localeCompare((b as any).source || '');
+          break;
       }
 
       return sortDirection === 'asc' ? comparison : -comparison;
     });
 
     return result;
-  }, [students, searchQuery, priorityFilter, englishLevelFilter, completedFilter, inviteFilter, assignedDateFilter, selectedFilter, sortField, sortDirection]);
+  }, [students, searchQuery, priorityFilter, englishLevelFilter, completedFilter, inviteFilter, assignedDateFilter, selectedFilter, courseLanguageFilter, sourceFilter, sortField, sortDirection]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -469,6 +487,8 @@ export const AdminStudentList: React.FC<AdminStudentListProps> = ({
         t.adminExportEircode || 'Eircode',
         t.adminExportDateOfBirth || 'Date of Birth',
         t.adminExportEnglishLevel || 'English Level',
+        (t as any).adminCourseLanguage || 'Course Language',
+        (t as any).adminSource || 'Source',
         'LDC Ref',
         'IRIS ID',
         t.adminExportPriority || 'Priority',
@@ -487,13 +507,15 @@ export const AdminStudentList: React.FC<AdminStudentListProps> = ({
         [headers[5]]: student.eircode || '',
         [headers[6]]: student.dateOfBirth || '',
         [headers[7]]: student.englishLevel || '',
-        [headers[8]]: student.ldcRef || '',
-        [headers[9]]: student.irisId || '',
-        [headers[10]]: student.priority?.toString() || '',
-        [headers[11]]: student.registeredAt.toLocaleString(),
-        [headers[12]]: student.isInvited ? 'Yes' : 'No',
-        [headers[13]]: student.assignedSessionDate || 'Not assigned',
-        [headers[14]]: student.userSelectedSessionDate || 'Not selected'
+        [headers[8]]: (student as any).courseLanguage || '',
+        [headers[9]]: (student as any).source === 'ms_forms' ? 'MS Forms' : (student as any).source === 'web' ? 'Web' : (student as any).source || '',
+        [headers[10]]: student.ldcRef || '',
+        [headers[11]]: student.irisId || '',
+        [headers[12]]: student.priority?.toString() || '',
+        [headers[13]]: student.registeredAt.toLocaleString(),
+        [headers[14]]: student.isInvited ? 'Yes' : 'No',
+        [headers[15]]: student.assignedSessionDate || 'Not assigned',
+        [headers[16]]: student.userSelectedSessionDate || 'Not selected'
       }));
 
       const ws = XLSX.utils.json_to_sheet(data);
@@ -692,9 +714,31 @@ export const AdminStudentList: React.FC<AdminStudentListProps> = ({
     setInviteFilter('all');
     setAssignedDateFilter('all');
     setSelectedFilter('all');
+    setCourseLanguageFilter('all');
+    setSourceFilter('all');
   };
 
-  const hasActiveFilters = searchQuery || priorityFilter !== 'all' || englishLevelFilter !== 'all' || completedFilter !== 'no' || inviteFilter !== 'all' || assignedDateFilter !== 'all' || selectedFilter !== 'all';
+  const hasActiveFilters = searchQuery || priorityFilter !== 'all' || englishLevelFilter !== 'all' || completedFilter !== 'no' || inviteFilter !== 'all' || assignedDateFilter !== 'all' || selectedFilter !== 'all' || courseLanguageFilter !== 'all' || sourceFilter !== 'all';
+
+  // Get unique course languages from students for filter dropdown
+  const availableCourseLanguages = useMemo(() => {
+    const languages = new Set<string>();
+    students.forEach(s => {
+      const lang = (s as any).courseLanguage;
+      if (lang) languages.add(lang);
+    });
+    return Array.from(languages).sort();
+  }, [students]);
+
+  // Get unique sources from students for filter dropdown
+  const availableSources = useMemo(() => {
+    const sources = new Set<string>();
+    students.forEach(s => {
+      const src = (s as any).source;
+      if (src) sources.add(src);
+    });
+    return Array.from(sources).sort();
+  }, [students]);
 
   // Calculate active (non-completed) students count for display
   const activeStudentsCount = useMemo(() => {
@@ -1402,6 +1446,36 @@ We look forward to seeing you soon!`;
                 <option value="yes">{t.adminSelectedOnly || 'Selected'}</option>
                 <option value="no">{t.adminNotSelectedOnly || 'Not Selected'}</option>
               </select>
+
+              {/* Course Language Filter */}
+              {availableCourseLanguages.length > 0 && (
+                <select
+                  value={courseLanguageFilter}
+                  onChange={(e) => setCourseLanguageFilter(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:border-indigo-500 dark:focus:border-indigo-600 outline-none"
+                >
+                  <option value="all">{(t as any).adminAllCourseLanguages || 'All Course Languages'}</option>
+                  {availableCourseLanguages.map(lang => (
+                    <option key={lang} value={lang}>{lang}</option>
+                  ))}
+                </select>
+              )}
+
+              {/* Source Filter */}
+              {availableSources.length > 1 && (
+                <select
+                  value={sourceFilter}
+                  onChange={(e) => setSourceFilter(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:border-indigo-500 dark:focus:border-indigo-600 outline-none"
+                >
+                  <option value="all">{(t as any).adminAllSources || 'All Sources'}</option>
+                  {availableSources.map(src => (
+                    <option key={src} value={src}>
+                      {src === 'ms_forms' ? 'MS Forms' : src === 'web' ? 'Web' : src === 'manual' ? 'Manual' : src}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {hasActiveFilters && (
@@ -1467,6 +1541,20 @@ We look forward to seeing you soon!`;
                   >
                     {t.adminExportEnglishLevel || 'English'}
                     <SortIcon field="englishLevel" />
+                  </th>
+                  <th 
+                    onClick={() => handleSort('courseLanguage')}
+                    className="px-4 py-3 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                  >
+                    {(t as any).adminCourseLanguage || 'Course Lang'}
+                    <SortIcon field="courseLanguage" />
+                  </th>
+                  <th 
+                    onClick={() => handleSort('source')}
+                    className="px-4 py-3 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                  >
+                    {(t as any).adminSource || 'Source'}
+                    <SortIcon field="source" />
                   </th>
                   <th 
                     onClick={() => handleSort('registeredAt')}
@@ -1552,6 +1640,30 @@ We look forward to seeing you soon!`;
                         <GraduationCap size={14} />
                         {student.englishLevel}
                       </span>
+                    </td>
+                    <td className="px-4 py-3 text-sm">
+                      {(student as any).courseLanguage ? (
+                        <span className="inline-flex items-center px-2 py-1 rounded-full bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 text-xs font-medium">
+                          {(student as any).courseLanguage}
+                        </span>
+                      ) : (
+                        <span className="text-gray-400 dark:text-gray-500">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-sm">
+                      {(student as any).source ? (
+                        <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${
+                          (student as any).source === 'ms_forms' 
+                            ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
+                            : (student as any).source === 'web'
+                            ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
+                            : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
+                        }`}>
+                          {(student as any).source === 'ms_forms' ? 'MS Forms' : (student as any).source === 'web' ? 'Web' : (student as any).source}
+                        </span>
+                      ) : (
+                        <span className="text-gray-400 dark:text-gray-500">—</span>
+                      )}
                     </td>
                     <td className={`px-4 py-3 text-sm whitespace-nowrap ${student.isCompleted ? 'text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white'}`}>
                       {formatDate(student.registeredAt)}

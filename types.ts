@@ -44,6 +44,8 @@ export interface UserProfile {
   isAdmin?: boolean; // Admin access flag
   ldcRef?: string; // LDC Reference (admin only)
   irisId?: string; // IRIS ID (admin only)
+  source?: 'web' | 'ms_forms' | 'manual'; // Where the user came from
+  preferredLanguage?: Language; // User's preferred communication language
 }
 
 export interface AdminCourseStats {
@@ -75,12 +77,16 @@ export interface AdminStudentDetail {
   assignedSessionDate?: string; // Date of admin-assigned session
   userSelectedSessionId?: string; // Session ID selected by user
   userSelectedSessionDate?: string; // Date of user-selected session
+  // CRM fields for MS Forms integration
+  courseLanguage?: string; // Language the course is taught in (English, Ukrainian, Arabic, etc.)
+  source?: 'web' | 'ms_forms' | 'manual'; // Where the registration came from
 }
 
 export interface Registration {
   courseId: string;
   registeredAt: Date;
   priority?: number; // 1 = highest priority, 2, 3
+  language?: string; // Language the course is taught in
   // Enrollment management fields
   isInvited?: boolean; // Whether admin has invited user to select a date
   invitedAt?: Date; // When the user was invited
@@ -166,4 +172,79 @@ export interface SessionWithAvailability {
   maxCapacity: number;
   currentEnrollment: number;
   isAvailable: boolean; // true if currentEnrollment < maxCapacity
+}
+
+// ============================================================================
+// CRM / Microsoft Forms Integration Types
+// ============================================================================
+
+export type RegistrationSource = 'web' | 'ms_forms' | 'manual';
+
+export interface ExternalRegistration {
+  id: string;
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  mobileNumber?: string;
+  address?: string;
+  eircode?: string;
+  dateOfBirth?: string;
+  englishLevel: EnglishLevel;
+  preferredLanguage?: Language; // User's preferred communication language
+  courseId: string;
+  courseLanguage: string; // Language the course is taught in
+  priority: number;
+  msFormsResponseId?: string; // ID from Microsoft Forms response
+  source: RegistrationSource;
+  registeredAt: Date;
+  createdAt?: Date;
+  updatedAt?: Date;
+  // Enrollment fields
+  isInvited?: boolean;
+  invitedAt?: Date;
+  assignedSessionId?: string;
+  userSelectedSessionId?: string;
+  // Completion tracking
+  isCompleted?: boolean;
+  completedAt?: Date;
+}
+
+export interface CourseQueueWithLanguage {
+  courseId: string;
+  courseLanguage: string;
+  queueLength: number;
+}
+
+export interface AdminCourseStatsWithLanguage {
+  courseId: string;
+  courseTitle: string;
+  courseLanguage: string;
+  registrantCount: number;
+}
+
+// Combined student type that works with both internal and external registrations
+export interface CombinedStudentDetail {
+  id: string; // Can be user_id for internal or external_registration.id for external
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  mobileNumber?: string;
+  address?: string;
+  eircode?: string;
+  dateOfBirth?: string;
+  englishLevel: EnglishLevel;
+  courseLanguage: string;
+  registeredAt: Date;
+  priority: number;
+  source: RegistrationSource;
+  isInvited?: boolean;
+  invitedAt?: Date;
+  assignedSessionId?: string;
+  assignedSessionDate?: string;
+  userSelectedSessionId?: string;
+  userSelectedSessionDate?: string;
+  isCompleted?: boolean;
+  completedAt?: Date;
+  ldcRef?: string; // Only for internal users
+  irisId?: string; // Only for internal users
 }
